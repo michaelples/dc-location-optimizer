@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlanta DC Location Optimizer</title>
+<meta name="description" content="Interactive center-of-gravity and Weiszfeld network design tool that recommends a distribution center location from customer demand.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --panel: #ffffff;
+    --border: #dde2e8;
+    --text: #1f2933;
+    --muted: #5f6b7a;
+    --accent: #1f4e79;
+    --accent-soft: #e8eef5;
+    --opt: #0f766e;
+    --cog: #b45309;
+    --cand: #1d4ed8;
+    --demand: #475569;
+    --landmark: #6b21a8;
+    --bad: #b91c1c;
+    --good: #15803d;
+    --radius: 8px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: var(--font); color: var(--text); background: var(--bg); font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; }
+
+  /* Header */
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; background: #14324f; color: #fff; flex: 0 0 auto; }
+  .topbar h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  .topbar .subtitle { margin: 2px 0 0; font-size: 12.5px; color: #c4d3e3; }
+  .topbar button { background: transparent; color: #fff; border: 1px solid #6f8daa; }
+  .topbar button:hover { background: rgba(255,255,255,.1); }
+
+  /* Layout */
+  .layout { flex: 1 1 auto; display: flex; min-height: 0; }
+  .panel { width: 420px; flex: 0 0 420px; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--border); padding: 14px 16px 30px; }
+  .map-wrap { flex: 1 1 auto; position: relative; min-width: 0; }
+  #map { position: absolute; inset: 0; background: #e9edf1; }
+
+  /* Sections */
+  .section { padding: 12px 0 14px; border-bottom: 1px solid var(--border); }
+  .section:last-child { border-bottom: none; }
+  .section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); margin: 0 0 9px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .section h2 .h-actions { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .note { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+  label { font-size: 12.5px; color: var(--muted); display: block; margin-bottom: 3px; }
+  select, input[type=text], input[type=number] { font: inherit; font-size: 13.5px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text); width: 100%; }
+  select:focus, input:focus { outline: 2px solid #9fb9d6; outline-offset: 0; border-color: #7f9fc2; }
+  input.invalid { border-color: var(--bad); background: #fef2f2; }
+  button { font: inherit; font-size: 13px; padding: 6px 11px; border-radius: 6px; border: 1px solid var(--border); background: #fff; color: var(--text); cursor: pointer; }
+  button:hover { background: #f1f4f7; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { background: #183f63; }
+  button.link { border: none; background: none; color: var(--accent); padding: 0; text-decoration: underline; font-size: 12.5px; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+  /* Segmented control */
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; border: none; border-radius: 0; border-right: 1px solid var(--border); padding: 7px 4px; font-size: 12.5px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .seg button:last-child { border-right: none; }
+  .seg button[aria-pressed=true] { background: var(--accent-soft); font-weight: 600; color: var(--accent); }
+  .swatch { width: 10px; height: 10px; display: inline-block; border-radius: 50%; flex: 0 0 auto; }
+  .sw-opt { background: var(--opt); }
+  .sw-cog { background: var(--cog); border-radius: 1px; transform: rotate(45deg); width: 9px; height: 9px; }
+  .sw-cand { background: var(--cand); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+
+  /* KPIs */
+  .kpis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .kpi { border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 10px; background: #fbfcfd; }
+  .kpi .k-label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  .kpi .k-value { font-size: 19px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi .k-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; padding: 5px 4px; border-bottom: 1px solid var(--border); }
+  td { padding: 4px 4px; border-bottom: 1px solid #eef1f4; vertical-align: middle; }
+  td.num, th.num { text-align: right; }
+  .cmp-table td:first-child { display: flex; align-items: center; gap: 6px; }
+  .cmp-table tr.selected td { background: var(--accent-soft); }
+  .pos { color: var(--bad); }
+  .zero { color: var(--good); }
+  .callout { margin-top: 10px; padding: 9px 11px; background: #f6f8fb; border-left: 3px solid var(--accent); border-radius: 4px; font-size: 12.5px; }
+  .callout strong { font-weight: 600; }
+
+  .demand-table-wrap { max-height: 340px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .demand-table th { position: sticky; top: 0; background: #fff; z-index: 1; }
+  .demand-table input { padding: 4px 6px; font-size: 12.5px; }
+  .demand-table td.name-cell { width: 48%; }
+  .demand-table td.dem-cell { width: 26%; }
+  .demand-table .coords { font-size: 10.5px; color: var(--muted); display: block; margin-top: 1px; }
+  .demand-table tr.flash td { background: #fff7d6; transition: background .8s; }
+  .del-btn { padding: 3px 7px; font-size: 12px; color: var(--muted); }
+  .del-btn:hover { color: var(--bad); border-color: #f0b4b4; }
+  .empty { padding: 14px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  .status { font-size: 12.5px; margin-top: 8px; padding: 7px 9px; border-radius: 5px; display: none; }
+  .status.show { display: block; }
+  .status.ok { background: #ecfdf3; color: #14532d; }
+  .status.err { background: #fef2f2; color: #7f1d1d; }
+
+  .check { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text); margin: 0 0 8px; cursor: pointer; }
+  .tag { font-size: 10.5px; padding: 1px 5px; border-radius: 3px; background: #f3e8ff; color: var(--landmark); margin-left: 4px; white-space: nowrap; }
+  .tag.warn { background: #fff4e5; color: #92400e; }
+  footer.panel-foot { font-size: 11.5px; color: var(--muted); padding-top: 12px; }
+
+  /* Map overlays */
+  .map-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 500; background: rgba(20,50,79,.88); color: #fff; padding: 5px 12px; border-radius: 14px; font-size: 12.5px; pointer-events: none; white-space: nowrap; }
+  .legend { background: rgba(255,255,255,.95); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; line-height: 1.7; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .legend .li { display: flex; align-items: center; gap: 7px; }
+  .legend .demand-dot { width: 11px; height: 11px; border-radius: 50%; background: rgba(71,85,105,.35); border: 1.5px solid var(--demand); }
+  .legend .lm-dot { width: 9px; height: 9px; background: var(--landmark); transform: rotate(45deg); }
+
+  .site-icon { background: none; border: none; }
+  .pin-opt { width: 22px; height: 22px; border-radius: 50%; background: var(--opt); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--opt), 0 2px 6px rgba(0,0,0,.35); }
+  .pin-cog { width: 16px; height: 16px; background: var(--cog); border: 2px solid #fff; transform: rotate(45deg); box-shadow: 0 0 0 1.5px var(--cog), 0 2px 5px rgba(0,0,0,.3); margin: 3px; }
+  .pin-cand { width: 24px; height: 24px; background: var(--cand); border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 2px 6px rgba(0,0,0,.4); cursor: grab; }
+  .pin-lm { width: 10px; height: 10px; background: var(--landmark); border: 1.5px solid #fff; transform: rotate(45deg); box-shadow: 0 0 0 1px var(--landmark); margin: 3px; }
+  .leaflet-tooltip.site-label { font-weight: 600; font-size: 11.5px; padding: 2px 6px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .leaflet-tooltip.lbl-opt { color: var(--opt); }
+  .leaflet-tooltip.lbl-cog { color: var(--cog); }
+  .leaflet-tooltip.lbl-cand { color: var(--cand); }
+  .popup-actions { margin-top: 6px; }
+
+  /* How it works modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 2000; display: none; align-items: flex-start; justify-content: center; padding: 30px 14px; overflow-y: auto; }
+  .modal-bg.open { display: flex; }
+  .modal { background: #fff; border-radius: 10px; max-width: 760px; width: 100%; padding: 22px 26px 26px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  .modal h2 { margin: 0 0 4px; font-size: 20px; }
+  .modal h3 { font-size: 15px; margin: 20px 0 6px; color: var(--accent); }
+  .modal p, .modal li { font-size: 14px; }
+  .modal .formula { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; background: #f4f6f8; border: 1px solid var(--border); border-radius: 6px; padding: 9px 12px; font-size: 13px; overflow-x: auto; white-space: pre; }
+  .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+
+  /* Responsive */
+  @media (max-width: 860px) {
+    body { height: auto; display: block; }
+    html, body { height: auto; }
+    .topbar { padding: 10px 12px; }
+    .topbar h1 { font-size: 16px; }
+    .layout { flex-direction: column; }
+    .map-wrap { order: 1; height: 56vh; min-height: 320px; flex: 0 0 auto; }
+    .panel { order: 2; width: 100%; flex: 0 0 auto; border-right: none; overflow: visible; padding: 8px 14px 30px; }
+    .map-hint { font-size: 11px; white-space: normal; text-align: center; left: 54px; right: 10px; transform: none; border-radius: 8px; }
+    .legend { font-size: 10.5px; line-height: 1.45; padding: 5px 7px; }
+    .seg button { font-size: 12px; }
+    .demand-table-wrap { max-height: none; }
+    .modal { padding: 18px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Atlanta DC Location Optimizer</h1>
+    <p class="subtitle">Center-of-gravity network design tool</p>
+  </div>
+  <button id="btnHow" type="button">How it works</button>
+</header>
+
+<main class="layout">
+  <aside class="panel" id="panel">
+
+    <div class="section">
+      <h2>Scenario</h2>
+      <select id="scenario" aria-label="Scenario">
+        <option value="metro">Metro Atlanta store network</option>
+        <option value="southeast">Southeast regional network</option>
+        <option value="blank">Blank</option>
+        <option value="custom" hidden>Custom (imported)</option>
+      </select>
+      <p class="note" id="scenarioNote"></p>
+    </div>
+
+    <div class="section">
+      <h2>Site to analyze</h2>
+      <div class="seg" role="group" aria-label="Site to analyze">
+        <button type="button" data-site="optimal" aria-pressed="true"><span class="swatch sw-opt"></span>Optimal</button>
+        <button type="button" data-site="cog" aria-pressed="false"><span class="swatch sw-cog"></span>Center of gravity</button>
+        <button type="button" data-site="candidate" aria-pressed="false"><span class="swatch sw-cand"></span>Candidate</button>
+      </div>
+      <p class="note" id="siteCoords"></p>
+    </div>
+
+    <div class="section">
+      <h2>Key metrics <span class="h-actions" id="kpiSiteName"></span></h2>
+      <div class="kpis">
+        <div class="kpi"><div class="k-label">Total annual cost</div><div class="k-value" id="kCost">-</div><div class="k-sub" id="kCostSub">&nbsp;</div></div>
+        <div class="kpi"><div class="k-label">Avg miles / delivery</div><div class="k-value" id="kAvg">-</div><div class="k-sub">one-way road miles, weighted</div></div>
+        <div class="kpi"><div class="k-label">Farthest customer</div><div class="k-value" id="kFar">-</div><div class="k-sub" id="kFarName">&nbsp;</div></div>
+        <div class="kpi"><div class="k-label">Annual truck miles</div><div class="k-value" id="kMiles">-</div><div class="k-sub" id="kMilesSub">&nbsp;</div></div>
+        <div class="kpi"><div class="k-label">Demand within 25 mi</div><div class="k-value" id="k25">-</div><div class="k-sub">share of deliveries, road miles</div></div>
+        <div class="kpi"><div class="k-label">Demand within 50 mi</div><div class="k-value" id="k50">-</div><div class="k-sub">share of deliveries, road miles</div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Site comparison <span class="h-actions"><button type="button" class="link" id="btnResetCand">Reset candidate</button></span></h2>
+      <table class="cmp-table">
+        <thead><tr><th>Site</th><th class="num">Annual cost</th><th class="num">vs. optimal</th><th class="num">%</th></tr></thead>
+        <tbody id="cmpBody"></tbody>
+      </table>
+      <div class="callout" id="candCallout"></div>
+      <div class="callout" id="whyCallout"></div>
+    </div>
+
+    <div class="section">
+      <h2>Cost model</h2>
+      <div class="row">
+        <div><label for="costPerMile">Cost per truck mile ($)</label><input type="number" id="costPerMile" min="0" step="0.05" value="2.50"></div>
+        <div><label for="roundTrip">Round trip</label><select id="roundTrip"><option value="yes">Yes (x2)</option><option value="no">No (one way)</option></select></div>
+        <div><label for="circuity">Circuity factor</label><input type="number" id="circuity" min="1" max="3" step="0.05" value="1.20"></div>
+      </div>
+      <p class="note">Annual cost = sum of deliveries x road miles x trip factor x $/mile. Road miles = straight-line miles x circuity factor.</p>
+    </div>
+
+    <div class="section">
+      <h2>Demand points <span class="h-actions" id="demandCount"></span></h2>
+      <p class="note" style="margin:0 0 8px">Click the map to add a customer. Edit names and annual deliveries below.</p>
+      <div class="demand-table-wrap">
+        <table class="demand-table">
+          <thead><tr><th>Customer</th><th class="num">Deliveries / yr</th><th class="num">Road mi</th><th></th></tr></thead>
+          <tbody id="demandBody"></tbody>
+        </table>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="primary" id="btnImport">Import CSV</button>
+        <button type="button" id="btnExportPts">Export points</button>
+        <button type="button" id="btnExportRes">Export results</button>
+        <button type="button" id="btnClear">Clear all</button>
+        <input type="file" id="fileInput" accept=".csv,text/csv" hidden>
+      </div>
+      <p class="note">CSV columns: name, lat, lon, demand. <a href="sample_demand_points.csv" download>Download sample CSV</a></p>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="section">
+      <h2>Logistics landmarks</h2>
+      <label class="check"><input type="checkbox" id="toggleLandmarks" checked> Show landmarks on map</label>
+      <table>
+        <thead><tr><th>Landmark</th><th class="num">Straight mi</th><th class="num">Road mi (est.)</th></tr></thead>
+        <tbody id="lmBody"></tbody>
+      </table>
+      <p class="note">Distances are from the analyzed site. Landmark positions are approximate and for context only.</p>
+    </div>
+
+    <footer class="panel-foot">
+      All customer locations and demand figures are hypothetical sample data. Distances are straight-line (haversine) miles adjusted by a circuity factor, not routed road distances.
+      <br><button type="button" class="link" id="btnHow2">How it works: formulas and methods</button>
+    </footer>
+  </aside>
+
+  <section class="map-wrap" aria-label="Map">
+    <div id="map"></div>
+    <div class="map-hint" id="mapHint">Click the map to add a customer. Drag the blue pin to test a candidate site.</div>
+  </section>
+</main>
+
+<div class="modal-bg" id="howModal" role="dialog" aria-modal="true" aria-labelledby="howTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <h2 id="howTitle">How it works</h2>
+        <p class="note" style="margin:0">The methods behind the recommendation, in plain language.</p>
+      </div>
+      <button type="button" id="btnHowClose" aria-label="Close">Close</button>
+    </div>
+
+    <h3>1. The business question</h3>
+    <p>A distribution center (DC) ships to many customers. Every delivery costs money roughly in proportion to how far the truck drives. So the goal is to put the DC where the total of <em>deliveries x distance</em> is as small as possible. Customers who order more pull harder on the location.</p>
+
+    <h3>2. Weighted center of gravity</h3>
+    <p>The classic first-pass method. Take the average latitude and longitude of all customers, weighting each by its annual demand.</p>
+    <div class="formula">lat* = sum(w_i x lat_i) / sum(w_i)
+lon* = sum(w_i x lon_i) / sum(w_i)
+
+w_i = annual deliveries to customer i</div>
+    <p>It is quick and easy to explain, but it does not actually minimize total distance. A weighted average minimizes the sum of <em>squared</em> distances, so far-away or very large customers pull it more than they should.</p>
+
+    <h3>3. Minimum-distance location (Weiszfeld algorithm)</h3>
+    <p>The true goal is to minimize total weighted distance: <span class="formula" style="display:inline;padding:1px 6px;white-space:normal">minimize f(x) = sum(w_i x d_i(x))</span>. There is no direct formula for this point (it is called the geometric median), so the tool finds it step by step:</p>
+    <ol>
+      <li>Convert every customer's latitude and longitude to x/y miles on a flat local map centered on the region (east-west miles shrink by cos(latitude)). Over a metro area or a few states this is very accurate.</li>
+      <li>Start at the center of gravity.</li>
+      <li>Compute a new point as a weighted average where each customer's weight is its demand <em>divided by its distance</em> from the current point:</li>
+    </ol>
+    <div class="formula">x_next = sum(w_i x p_i / d_i) / sum(w_i / d_i)</div>
+    <ol start="4">
+      <li>Repeat until the point moves less than a ten-millionth of a mile. Each step is guaranteed not to increase total distance, so it converges on the optimum.</li>
+    </ol>
+    <p>Dividing by distance is the key idea: it turns "average of squared distances" into "average of plain distances," which is what trucks actually drive. If the point lands exactly on a customer, the tool uses the standard Vardi-Zhang adjustment to avoid dividing by zero.</p>
+
+    <h3>4. Why the two markers differ</h3>
+    <p>Center of gravity treats distance as squared, so a distant customer (for example Gainesville or Peachtree City in the metro scenario) drags it toward the edge. Weiszfeld counts each mile once, so it settles closer to where most of the demand is clustered. When customers are evenly spread the two points are close; when demand is lopsided they separate. Weiszfeld's cost is always less than or equal to the center of gravity's.</p>
+
+    <h3>5. Haversine distance</h3>
+    <p>All distances use the haversine formula: the straight-line ("as the crow flies") distance over the curved surface of the Earth.</p>
+    <div class="formula">a = sin^2(dLat/2) + cos(lat1) x cos(lat2) x sin^2(dLon/2)
+d = 2 x R x asin(sqrt(a))      R = 3,958.8 miles</div>
+
+    <h3>6. Circuity factor</h3>
+    <p>Trucks drive on roads, not straight lines. Road distance is typically 15-30% longer than straight-line distance in U.S. road networks. The circuity factor (default 1.2) converts: <em>road miles = straight-line miles x 1.2</em>. It scales every site's cost equally, so it changes the dollar figures but not which site is best.</p>
+
+    <h3>7. Cost model</h3>
+    <div class="formula">Annual cost = sum over customers of
+              deliveries_i x straight-line miles_i x circuity x trip factor x $/mile
+
+trip factor = 2 if the truck returns to the DC, 1 if one way</div>
+    <p>Default: $2.50 per truck mile, round trip, circuity 1.2. The candidate comparison shows how much more a chosen site costs per year than the optimal site, in dollars and percent. Because cost is linear in distance, the percent of extra distance and the percent of extra cost are the same.</p>
+
+    <h3>8. Limitations</h3>
+    <ul>
+      <li>Straight-line distance with a circuity factor, not actual road routing or traffic.</li>
+      <li>Assumes one DC, no capacity limits, and one delivery per truck trip (no multi-stop routes).</li>
+      <li>Ignores land cost, labor availability, taxes, and inbound freight from suppliers or ports.</li>
+      <li>The result is a starting point for a site search, not a final address.</li>
+    </ul>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------
+     Data
+     ------------------------------------------------------------------ */
+
+  // Hypothetical store network at real city-center coordinates.
+  var METRO = [
+    ['Buford', 34.1207, -84.0044, 260],
+    ['Lawrenceville', 33.9562, -83.9880, 410],
+    ['Duluth', 34.0029, -84.1446, 330],
+    ['Alpharetta', 34.0754, -84.2941, 480],
+    ['Marietta', 33.9526, -84.5499, 450],
+    ['Kennesaw', 34.0234, -84.6155, 290],
+    ['Roswell', 34.0232, -84.3616, 360],
+    ['Sandy Springs', 33.9304, -84.3733, 420],
+    ['Decatur', 33.7748, -84.2963, 310],
+    ['Downtown Atlanta', 33.7490, -84.3880, 500],
+    ['Smyrna', 33.8840, -84.5144, 280],
+    ['Snellville', 33.8573, -84.0199, 210],
+    ['Stockbridge', 33.5443, -84.2338, 190],
+    ['McDonough', 33.4473, -84.1469, 170],
+    ['Peachtree City', 33.3968, -84.5958, 140],
+    ['Cumming', 34.2073, -84.1402, 240],
+    ['Canton', 34.2368, -84.4908, 160],
+    ['Douglasville', 33.7515, -84.7477, 200],
+    ['Conyers', 33.6676, -84.0177, 180],
+    ['Gainesville', 34.2979, -83.8241, 120]
+  ];
+
+  // Demand roughly proportional to metro-area population.
+  var SOUTHEAST = [
+    ['Atlanta, GA', 33.7490, -84.3880, 1200],
+    ['Charlotte, NC', 35.2271, -80.8431, 600],
+    ['Nashville, TN', 36.1627, -86.7816, 500],
+    ['Birmingham, AL', 33.5186, -86.8104, 280],
+    ['Jacksonville, FL', 30.3322, -81.6557, 420],
+    ['Savannah, GA', 32.0809, -81.0912, 120],
+    ['Chattanooga, TN', 35.0456, -85.3097, 150],
+    ['Greenville, SC', 34.8526, -82.3940, 240],
+    ['Columbia, SC', 34.0007, -81.0348, 210],
+    ['Knoxville, TN', 35.9606, -83.9207, 220],
+    ['Montgomery, AL', 32.3792, -86.3077, 100],
+    ['Macon, GA', 32.8407, -83.6324, 80],
+    ['Augusta, GA', 33.4735, -82.0105, 160],
+    ['Huntsville, AL', 34.7304, -86.5861, 140],
+    ['Tallahassee, FL', 30.4383, -84.2807, 110]
+  ];
+
+  var SCENARIOS = {
+    metro: {
+      points: METRO,
+      candidate: { lat: 33.6407, lon: -84.4277 },
+      note: '20 hypothetical stores at real metro Atlanta city centers. The blue candidate pin starts at Hartsfield-Jackson Airport, a common instinct for a DC site.'
+    },
+    southeast: {
+      points: SOUTHEAST,
+      candidate: { lat: 32.1287, lon: -81.1519 },
+      note: '15 Southeast metros with demand scaled to metro population. The candidate pin starts at the Port of Savannah, a common instinct for an import-driven network.'
+    },
+    blank: {
+      points: [],
+      candidate: { lat: 33.7490, lon: -84.3880 },
+      note: 'Start from scratch: click the map to add customers, or import a CSV.'
+    },
+    custom: { points: [], candidate: null, note: 'Imported from CSV.' }
+  };
+
+  // Logistics landmarks. "verified" = coordinates confirmed by two or more
+  // independent map sources; others are estimates.
+  var LANDMARKS = [
+    { name: 'Hartsfield-Jackson Atlanta Airport', lat: 33.6407, lon: -84.4277, status: 'approx' },
+    { name: 'Spaghetti Junction (I-85/I-285)', lat: 33.891744, lon: -84.259164, status: 'approx' },
+    { name: 'Cobb Cloverleaf (I-75/I-285)', lat: 33.890, lon: -84.461, status: 'approx' },
+    { name: 'Port of Savannah (Garden City Terminal)', lat: 32.128705, lon: -81.151907, status: 'approx' },
+    { name: 'I-85/I-985 split (Exit 113, Suwanee)', lat: 34.047, lon: -84.031, status: 'estimated' },
+    { name: 'Norfolk Southern Austell intermodal', lat: 33.826, lon: -84.660, status: 'approx' },
+    { name: 'CSX Fairburn intermodal', lat: 33.5490, lon: -84.6002, status: 'approx' }
+  ];
+
+  var SITE_META = {
+    optimal: { label: 'Optimal (Weiszfeld)', short: 'Optimal', color: '#0f766e', sw: 'sw-opt' },
+    cog: { label: 'Center of gravity', short: 'Center of gravity', color: '#b45309', sw: 'sw-cog' },
+    candidate: { label: 'Your candidate site', short: 'Candidate', color: '#1d4ed8', sw: 'sw-cand' }
+  };
+
+  /* ------------------------------------------------------------------
+     Math
+     ------------------------------------------------------------------ */
+
+  var R_MILES = 3958.8;
+  function toRad(d) { return d * Math.PI / 180; }
+
+  // Great-circle (straight-line) distance in miles.
+  function haversine(a, b) {
+    var dLat = toRad(b.lat - a.lat);
+    var dLon = toRad(b.lon - a.lon);
+    var s = Math.pow(Math.sin(dLat / 2), 2) +
+            Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.pow(Math.sin(dLon / 2), 2);
+    return 2 * R_MILES * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+
+  // Demand-weighted average of latitude and longitude.
+  function centerOfGravity(pts) {
+    var W = 0, la = 0, lo = 0;
+    pts.forEach(function (p) { W += p.demand; la += p.demand * p.lat; lo += p.demand * p.lon; });
+    return { lat: la / W, lon: lo / W };
+  }
+
+  // Weiszfeld algorithm for the weighted geometric median.
+  // Points are projected to a local flat plane (miles) centered on `start`
+  // (equirectangular projection), then iterated until convergence.
+  function weiszfeld(pts, start) {
+    var ky = R_MILES * Math.PI / 180;                 // miles per degree latitude
+    var kx = ky * Math.cos(toRad(start.lat));         // miles per degree longitude here
+    var P = pts.map(function (p) {
+      return { x: (p.lon - start.lon) * kx, y: (p.lat - start.lat) * ky, w: p.demand };
+    });
+    var x = 0, y = 0;                                 // start at the center of gravity
+    var TOL = 1e-7, MAX_IT = 10000;
+    var it = 0, moved = Infinity;
+    while (it < MAX_IT && moved > TOL) {
+      var nx = 0, ny = 0, den = 0, atPoint = null;
+      for (var i = 0; i < P.length; i++) {
+        var d = Math.hypot(x - P[i].x, y - P[i].y);
+        if (d < 1e-10) { atPoint = P[i]; continue; }
+        var f = P[i].w / d;
+        nx += f * P[i].x; ny += f * P[i].y; den += f;
+      }
+      if (den === 0) break;                           // only one location
+      var tx = nx / den, ty = ny / den;
+      if (atPoint) {
+        // Vardi-Zhang modification: the plain update is undefined when the
+        // current estimate sits exactly on a demand point.
+        var rn = Math.hypot(nx - x * den, ny - y * den);
+        if (rn <= atPoint.w) { moved = 0; break; }    // that demand point is optimal
+        var g = atPoint.w / rn;
+        tx = (1 - g) * tx + g * x;
+        ty = (1 - g) * ty + g * y;
+      }
+      moved = Math.hypot(tx - x, ty - y);
+      x = tx; y = ty; it++;
+    }
+    return { lat: start.lat + y / ky, lon: start.lon + x / kx, iterations: it, converged: moved <= TOL };
+  }
+
+  // Distance, cost and service KPIs for one site.
+  function evaluate(site, pts, cfg) {
+    var trip = cfg.roundTrip ? 2 : 1;
+    var W = 0, demandRoadMiles = 0, truckMiles = 0, cost = 0, w25 = 0, w50 = 0;
+    var far = null;
+    var rows = pts.map(function (p) {
+      var sl = haversine(site, p);
+      var road = sl * cfg.circuity;
+      var miles = p.demand * road * trip;
+      var c = miles * cfg.costPerMile;
+      W += p.demand; demandRoadMiles += p.demand * road; truckMiles += miles; cost += c;
+      if (road <= 25) w25 += p.demand;
+      if (road <= 50) w50 += p.demand;
+      if (!far || road > far.road) far = { name: p.name, road: road };
+      return { point: p, straight: sl, road: road, truckMiles: miles, cost: c };
+    });
+    return {
+      site: site, rows: rows, totalDemand: W, demandRoadMiles: demandRoadMiles,
+      truckMiles: truckMiles, cost: cost,
+      avgRoad: W ? demandRoadMiles / W : 0,
+      pct25: W ? w25 / W : 0, pct50: W ? w50 / W : 0, far: far
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     State
+     ------------------------------------------------------------------ */
+
+  var state = {
+    points: [],
+    nextId: 1,
+    cfg: { costPerMile: 2.5, roundTrip: true, circuity: 1.2 },
+    candidate: { lat: 33.6407, lon: -84.4277 },
+    candidateDefault: { lat: 33.6407, lon: -84.4277 },
+    analyze: 'optimal',
+    scenario: 'metro',
+    results: null
+  };
+
+  /* ------------------------------------------------------------------
+     Helpers
+     ------------------------------------------------------------------ */
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fmtUSD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  var fmtInt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+  var fmt1 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  function pct(v) { return fmt1.format(v * 100) + '%'; }
+  function escapeHTML(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function coordStr(p) { return p.lat.toFixed(4) + ', ' + p.lon.toFixed(4); }
+  function validPoints() { return state.points.filter(function (p) { return p.demand > 0 && isFinite(p.demand); }); }
+
+  function makePoint(name, lat, lon, demand) {
+    return { id: state.nextId++, name: name, lat: lat, lon: lon, demand: demand };
+  }
+
+  /* ------------------------------------------------------------------
+     Map
+     ------------------------------------------------------------------ */
+
+  var map = L.map('map', { zoomControl: true, preferCanvas: false }).setView([33.85, -84.35], 9);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 19
+  }).addTo(map);
+  L.control.scale({ imperial: true, metric: false }).addTo(map);
+
+  var linesLayer = L.layerGroup().addTo(map);
+  var demandLayer = L.layerGroup().addTo(map);
+  var landmarkLayer = L.layerGroup().addTo(map);
+
+  function siteIcon(cls, size) {
+    return L.divIcon({ className: 'site-icon', html: '<div class="' + cls + '"></div>', iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+  }
+
+  var optMarker = L.marker([0, 0], { icon: siteIcon('pin-opt', 22), zIndexOffset: 900, keyboard: false })
+    .bindTooltip('Optimal', { permanent: true, direction: 'right', offset: [12, 0], className: 'site-label lbl-opt' });
+  var cogMarker = L.marker([0, 0], { icon: siteIcon('pin-cog', 22), zIndexOffset: 800, keyboard: false })
+    .bindTooltip('Center of gravity', { permanent: true, direction: 'left', offset: [-12, 0], className: 'site-label lbl-cog' });
+  var candMarker = L.marker([state.candidate.lat, state.candidate.lon], {
+    icon: L.divIcon({ className: 'site-icon', html: '<div class="pin-cand"></div>', iconSize: [24, 24], iconAnchor: [12, 30] }),
+    draggable: true, zIndexOffset: 1000, title: 'Your candidate site (drag to move)'
+  }).bindTooltip('Candidate (drag)', { permanent: true, direction: 'top', offset: [0, -30], className: 'site-label lbl-cand' }).addTo(map);
+
+  var dragFrame = null;
+  candMarker.on('drag', function () {
+    var ll = candMarker.getLatLng();
+    state.candidate = { lat: ll.lat, lon: ll.lng };
+    if (!dragFrame) {
+      dragFrame = requestAnimationFrame(function () { dragFrame = null; recompute(); });
+    }
+  });
+  candMarker.on('dragend', function () {
+    if (state.analyze !== 'candidate') setAnalyze('candidate'); else recompute();
+  });
+
+  // Landmarks
+  LANDMARKS.forEach(function (lm) {
+    var tag = lm.status === 'estimated' ? ' (estimated location)' : ' (approximate)';
+    L.marker([lm.lat, lm.lon], { icon: siteIcon('pin-lm', 16), keyboard: false, zIndexOffset: 100 })
+      .bindTooltip('<strong>' + escapeHTML(lm.name) + '</strong><br><span style="color:#5f6b7a">' + tag.trim() + '</span>', { direction: 'top', offset: [0, -6] })
+      .addTo(landmarkLayer);
+  });
+
+  // Legend
+  var Legend = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd: function () {
+      var div = L.DomUtil.create('div', 'legend');
+      div.innerHTML =
+        '<div class="li"><span class="swatch sw-opt"></span>Optimal (Weiszfeld)</div>' +
+        '<div class="li"><span class="swatch sw-cog"></span>Center of gravity</div>' +
+        '<div class="li"><span class="swatch sw-cand"></span>Your candidate site</div>' +
+        '<div class="li"><span class="demand-dot"></span>Customer (size = demand)</div>' +
+        '<div class="li" id="lgLm"><span class="lm-dot"></span>Logistics landmark</div>';
+      L.DomEvent.disableClickPropagation(div);
+      return div;
+    }
+  });
+  map.addControl(new Legend());
+
+  map.on('click', function (e) {
+    var n = state.points.length + 1;
+    var used = {};
+    state.points.forEach(function (p) { used[p.name] = true; });
+    while (used['Customer ' + n]) n++;
+    var p = makePoint('Customer ' + n, +e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5), 200);
+    state.points.push(p);
+    renderTable(p.id);
+    recompute();
+    $('mapHint').style.display = 'none';
+  });
+
+  /* ------------------------------------------------------------------
+     Rendering
+     ------------------------------------------------------------------ */
+
+  function siteFor(key, r) {
+    if (!r) return null;
+    return key === 'optimal' ? r.opt : key === 'cog' ? r.cog : state.candidate;
+  }
+
+  function recompute() {
+    var pts = validPoints();
+    var r = null;
+    if (pts.length) {
+      var cog = centerOfGravity(pts);
+      var opt = weiszfeld(pts, cog);
+      r = {
+        cog: cog, opt: opt,
+        evals: {
+          optimal: evaluate(opt, pts, state.cfg),
+          cog: evaluate(cog, pts, state.cfg),
+          candidate: evaluate(state.candidate, pts, state.cfg)
+        }
+      };
+    }
+    state.results = r;
+    drawMap(r, pts);
+    renderKPIs(r);
+    renderComparison(r);
+    renderLandmarks(r);
+    updateTableDistances(r);
+    $('demandCount').textContent = state.points.length + ' points, ' + fmtInt.format(pts.reduce(function (s, p) { return s + p.demand; }, 0)) + ' deliveries / yr';
+  }
+
+  function drawMap(r, pts) {
+    demandLayer.clearLayers();
+    linesLayer.clearLayers();
+    var maxD = state.points.reduce(function (m, p) { return Math.max(m, p.demand > 0 ? p.demand : 0); }, 0) || 1;
+
+    state.points.forEach(function (p) {
+      var ok = p.demand > 0 && isFinite(p.demand);
+      var radius = ok ? 5 + 15 * Math.sqrt(p.demand / maxD) : 5;
+      var c = L.circleMarker([p.lat, p.lon], {
+        radius: radius, color: '#475569', weight: 1.5, fillColor: '#475569', fillOpacity: ok ? 0.33 : 0.05,
+        dashArray: ok ? null : '3 3', bubblingMouseEvents: false
+      });
+      c.bindTooltip('<strong>' + escapeHTML(p.name) + '</strong><br>' + (ok ? fmtInt.format(p.demand) + ' deliveries / yr' : 'No valid demand (excluded)'), { direction: 'top', offset: [0, -radius] });
+      c.bindPopup(function () {
+        var div = document.createElement('div');
+        div.innerHTML = '<strong>' + escapeHTML(p.name) + '</strong><br>' +
+          (ok ? fmtInt.format(p.demand) + ' deliveries / yr' : 'No valid demand') + '<br><span style="color:#5f6b7a">' + coordStr(p) + '</span>';
+        var actions = document.createElement('div');
+        actions.className = 'popup-actions';
+        var del = document.createElement('button');
+        del.type = 'button'; del.textContent = 'Delete point';
+        del.addEventListener('click', function () { map.closePopup(); removePoint(p.id); });
+        actions.appendChild(del);
+        div.appendChild(actions);
+        return div;
+      });
+      c.on('click', function () { flashRow(p.id); });
+      c.addTo(demandLayer);
+    });
+
+    if (r) {
+      optMarker.setLatLng([r.opt.lat, r.opt.lon]).addTo(map);
+      cogMarker.setLatLng([r.cog.lat, r.cog.lon]).addTo(map);
+      var site = siteFor(state.analyze, r);
+      var color = SITE_META[state.analyze].color;
+      pts.forEach(function (p) {
+        L.polyline([[site.lat, site.lon], [p.lat, p.lon]], { color: color, weight: 1.2, opacity: 0.55, interactive: false }).addTo(linesLayer);
+      });
+    } else {
+      map.removeLayer(optMarker);
+      map.removeLayer(cogMarker);
+    }
+  }
+
+  function renderKPIs(r) {
+    var meta = SITE_META[state.analyze];
+    $('kpiSiteName').innerHTML = '<span class="swatch ' + meta.sw + '" style="vertical-align:middle;margin-right:5px"></span>' + escapeHTML(meta.short);
+    if (!r) {
+      ['kCost', 'kAvg', 'kFar', 'kMiles', 'k25', 'k50'].forEach(function (id) { $(id).textContent = '-'; });
+      $('kFarName').innerHTML = '&nbsp;'; $('kCostSub').innerHTML = '&nbsp;'; $('kMilesSub').innerHTML = '&nbsp;';
+      $('siteCoords').textContent = 'Add demand points to see results.';
+      return;
+    }
+    var e = r.evals[state.analyze];
+    var site = siteFor(state.analyze, r);
+    $('kCost').textContent = fmtUSD.format(e.cost);
+    $('kCostSub').textContent = fmtUSD.format(e.cost / e.totalDemand) + ' per delivery';
+    $('kAvg').textContent = fmt1.format(e.avgRoad) + ' mi';
+    $('kFar').textContent = fmt1.format(e.far.road) + ' mi';
+    $('kFarName').textContent = e.far.name;
+    $('kMiles').textContent = fmtInt.format(e.truckMiles);
+    $('kMilesSub').textContent = state.cfg.roundTrip ? 'round trip, road miles' : 'one way, road miles';
+    $('k25').textContent = pct(e.pct25);
+    $('k50').textContent = pct(e.pct50);
+    var extra = state.analyze === 'optimal' ? ' (converged in ' + r.opt.iterations + ' iterations)' : '';
+    $('siteCoords').textContent = meta.label + ' at ' + coordStr(site) + extra;
+  }
+
+  function renderComparison(r) {
+    var body = $('cmpBody');
+    if (!r) {
+      body.innerHTML = '<tr><td colspan="4" class="empty">No demand points yet.</td></tr>';
+      $('candCallout').textContent = 'Add customers to compare sites.';
+      $('whyCallout').style.display = 'none';
+      return;
+    }
+    $('whyCallout').style.display = '';
+    var base = r.evals.optimal.cost;
+    body.innerHTML = ['optimal', 'cog', 'candidate'].map(function (k) {
+      var e = r.evals[k], diff = e.cost - base, p = base > 0 ? diff / base : 0;
+      var cls = diff > 0.5 ? 'pos' : 'zero';
+      return '<tr class="' + (k === state.analyze ? 'selected' : '') + '">' +
+        '<td><span class="swatch ' + SITE_META[k].sw + '"></span>' + SITE_META[k].short + '</td>' +
+        '<td class="num">' + fmtUSD.format(e.cost) + '</td>' +
+        '<td class="num ' + cls + '">' + (diff > 0.5 ? '+' + fmtUSD.format(diff) : '-') + '</td>' +
+        '<td class="num ' + cls + '">' + (diff > 0.5 ? '+' + pct(p) : '-') + '</td></tr>';
+    }).join('');
+
+    var c = r.evals.candidate, o = r.evals.optimal;
+    var extraMiles = c.truckMiles - o.truckMiles;
+    var extraCost = c.cost - o.cost;
+    var distPct = o.demandRoadMiles > 0 ? (c.demandRoadMiles - o.demandRoadMiles) / o.demandRoadMiles : 0;
+    var sep = haversine(state.candidate, r.opt);
+    if (extraCost < 0.5) {
+      $('candCallout').innerHTML = '<strong>Your candidate site</strong> is effectively at the optimal location.';
+    } else {
+      $('candCallout').innerHTML = '<strong>Your candidate site</strong> is ' + fmt1.format(sep) + ' mi from the optimal site. It adds <strong>' +
+        fmtInt.format(extraMiles) + ' truck miles per year (+' + pct(distPct) + ' distance)</strong> and costs <strong>' +
+        fmtUSD.format(extraCost) + ' more per year (+' + pct(extraCost / o.cost) + ')</strong>. Drag the blue pin to test other sites.';
+    }
+
+    var g = r.evals.cog;
+    var gap = haversine(r.cog, r.opt);
+    var gExtra = g.cost - o.cost;
+    $('whyCallout').innerHTML = '<strong>Why do the optimal and center-of-gravity markers differ?</strong> ' +
+      'The center of gravity is a demand-weighted average of coordinates, which minimizes <em>squared</em> distance, so distant customers pull it outward. ' +
+      'The Weiszfeld optimum minimizes total demand x miles directly, which is what trucks actually drive. ' +
+      'Here they are ' + fmt1.format(gap) + ' mi apart, and using the center of gravity would cost ' + fmtUSD.format(Math.max(0, gExtra)) +
+      ' more per year (+' + pct(o.cost > 0 ? Math.max(0, gExtra) / o.cost : 0) + ').';
+  }
+
+  function renderLandmarks(r) {
+    var site = siteFor(state.analyze, r);
+    $('lmBody').innerHTML = LANDMARKS.map(function (lm) {
+      var tag = lm.status === 'estimated' ? '<span class="tag warn">estimated</span>' : '<span class="tag">approx.</span>';
+      var sl = site ? haversine(site, lm) : null;
+      return '<tr><td>' + escapeHTML(lm.name) + tag + '</td>' +
+        '<td class="num">' + (sl === null ? '-' : fmt1.format(sl)) + '</td>' +
+        '<td class="num">' + (sl === null ? '-' : fmt1.format(sl * state.cfg.circuity)) + '</td></tr>';
+    }).join('');
+  }
+
+  // Full table rebuild (on structural changes only, so inputs keep focus while typing).
+  function renderTable(focusId) {
+    var body = $('demandBody');
+    body.innerHTML = '';
+    if (!state.points.length) {
+      body.innerHTML = '<tr><td colspan="4" class="empty">No demand points. Click the map to add one, or import a CSV.</td></tr>';
+      return;
+    }
+    state.points.forEach(function (p) {
+      var tr = document.createElement('tr');
+      tr.dataset.id = p.id;
+
+      var tdName = document.createElement('td'); tdName.className = 'name-cell';
+      var inName = document.createElement('input');
+      inName.type = 'text'; inName.value = p.name; inName.setAttribute('aria-label', 'Customer name');
+      inName.addEventListener('input', function () { p.name = inName.value; recompute(); });
+      var coords = document.createElement('span'); coords.className = 'coords'; coords.textContent = coordStr(p);
+      tdName.appendChild(inName); tdName.appendChild(coords);
+
+      var tdDem = document.createElement('td'); tdDem.className = 'dem-cell';
+      var inDem = document.createElement('input');
+      inDem.type = 'number'; inDem.min = '1'; inDem.step = '1'; inDem.value = p.demand; inDem.setAttribute('aria-label', 'Annual deliveries');
+      inDem.style.textAlign = 'right';
+      inDem.addEventListener('input', function () {
+        var v = parseFloat(inDem.value);
+        p.demand = isFinite(v) ? v : 0;
+        inDem.classList.toggle('invalid', !(v > 0));
+        recompute();
+      });
+      tdDem.appendChild(inDem);
+
+      var tdDist = document.createElement('td'); tdDist.className = 'num dist-cell'; tdDist.textContent = '-';
+
+      var tdDel = document.createElement('td');
+      var del = document.createElement('button');
+      del.type = 'button'; del.className = 'del-btn'; del.textContent = 'Delete';
+      del.setAttribute('aria-label', 'Delete ' + p.name);
+      del.addEventListener('click', function () { removePoint(p.id); });
+      tdDel.appendChild(del);
+
+      tr.appendChild(tdName); tr.appendChild(tdDem); tr.appendChild(tdDist); tr.appendChild(tdDel);
+      body.appendChild(tr);
+
+      if (focusId === p.id) {
+        tr.classList.add('flash');
+        setTimeout(function () { tr.classList.remove('flash'); }, 1500);
+        tr.scrollIntoView({ block: 'nearest' });
+        if (window.matchMedia('(min-width: 861px)').matches) { inName.focus(); inName.select(); }
+      }
+    });
+  }
+
+  function updateTableDistances(r) {
+    var site = siteFor(state.analyze, r);
+    var rows = $('demandBody').querySelectorAll('tr[data-id]');
+    rows.forEach(function (tr) {
+      var p = state.points.find(function (q) { return q.id === +tr.dataset.id; });
+      var cell = tr.querySelector('.dist-cell');
+      if (!p || !cell) return;
+      cell.textContent = site ? fmt1.format(haversine(site, p) * state.cfg.circuity) : '-';
+    });
+  }
+
+  function flashRow(id) {
+    var tr = $('demandBody').querySelector('tr[data-id="' + id + '"]');
+    if (!tr) return;
+    tr.classList.add('flash');
+    tr.scrollIntoView({ block: 'nearest' });
+    setTimeout(function () { tr.classList.remove('flash'); }, 1500);
+  }
+
+  function removePoint(id) {
+    state.points = state.points.filter(function (p) { return p.id !== id; });
+    renderTable();
+    recompute();
+  }
+
+  function setAnalyze(key) {
+    state.analyze = key;
+    document.querySelectorAll('.seg button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.site === key ? 'true' : 'false');
+    });
+    recompute();
+  }
+
+  function fitToData() {
+    var ll = state.points.map(function (p) { return [p.lat, p.lon]; });
+    ll.push([state.candidate.lat, state.candidate.lon]);
+    if (ll.length > 1) map.fitBounds(L.latLngBounds(ll).pad(0.08), { maxZoom: 11 });
+    else map.setView(ll[0], 9);
+  }
+
+  function loadScenario(key) {
+    var sc = SCENARIOS[key];
+    state.scenario = key;
+    $('scenario').value = key;
+    $('scenarioNote').textContent = sc.note;
+    if (key !== 'custom') {
+      state.points = sc.points.map(function (r) { return makePoint(r[0], r[1], r[2], r[3]); });
+      state.candidateDefault = { lat: sc.candidate.lat, lon: sc.candidate.lon };
+      state.candidate = { lat: sc.candidate.lat, lon: sc.candidate.lon };
+      candMarker.setLatLng([state.candidate.lat, state.candidate.lon]);
+    }
+    renderTable();
+    recompute();
+    fitToData();
+  }
+
+  /* ------------------------------------------------------------------
+     CSV import / export
+     ------------------------------------------------------------------ */
+
+  function parseCSV(text) {
+    var rows = [], row = [], field = '', inQ = false;
+    text = text.replace(/^﻿/, '');
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (inQ) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false;
+        } else field += ch;
+      } else if (ch === '"') inQ = true;
+      else if (ch === ',') { row.push(field); field = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(field); rows.push(row); row = []; field = '';
+      } else field += ch;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
+  }
+
+  function importCSV(text) {
+    var rows = parseCSV(text);
+    if (!rows.length) return showStatus('The file is empty.', true);
+    var header = rows[0].map(function (h) { return h.trim().toLowerCase().replace(/[\s-]+/g, '_'); });
+    var find = function (re) { for (var i = 0; i < header.length; i++) if (re.test(header[i])) return i; return -1; };
+    var idx = {
+      name: find(/^(name|customer|customer_name|location|site|store|city)$/),
+      lat: find(/^(lat|latitude|y)$/),
+      lon: find(/^(lon|lng|long|longitude|x)$/),
+      demand: find(/^(demand|deliveries|deliveries_per_year|annual_demand|annual_deliveries|volume|weight|qty|quantity)$/)
+    };
+    var start = 1;
+    if (idx.lat < 0 || idx.lon < 0 || idx.demand < 0) {
+      // No recognizable header: assume name, lat, lon, demand column order.
+      var looksNumeric = rows[0].length >= 4 && isFinite(parseFloat(rows[0][1])) && isFinite(parseFloat(rows[0][2]));
+      if (!looksNumeric) return showStatus('Could not find lat, lon and demand columns. Expected a header like: name,lat,lon,demand', true);
+      idx = { name: 0, lat: 1, lon: 2, demand: 3 };
+      start = 0;
+    }
+    var pts = [], skipped = [];
+    for (var i = start; i < rows.length; i++) {
+      var r = rows[i];
+      var lat = parseFloat(r[idx.lat]), lon = parseFloat(r[idx.lon]), dem = parseFloat(String(r[idx.demand] || '').replace(/,/g, ''));
+      var name = idx.name >= 0 && r[idx.name] ? r[idx.name].trim() : 'Customer ' + (pts.length + 1);
+      if (!(lat >= -90 && lat <= 90) || !(lon >= -180 && lon <= 180) || !(dem > 0)) { skipped.push(i + 1); continue; }
+      pts.push([name, lat, lon, dem]);
+    }
+    if (!pts.length) return showStatus('No valid rows found. Each row needs a valid lat, lon and a demand greater than 0.', true);
+    state.points = pts.map(function (r) { return makePoint(r[0], r[1], r[2], r[3]); });
+    var cog = centerOfGravity(validPoints());
+    state.candidateDefault = { lat: cog.lat + 0.05, lon: cog.lon + 0.05 };
+    state.candidate = { lat: state.candidateDefault.lat, lon: state.candidateDefault.lon };
+    candMarker.setLatLng([state.candidate.lat, state.candidate.lon]);
+    loadScenario('custom');
+    var msg = 'Imported ' + pts.length + ' demand point' + (pts.length === 1 ? '' : 's') + '.';
+    if (skipped.length) msg += ' Skipped ' + skipped.length + ' invalid row' + (skipped.length === 1 ? '' : 's') + ' (line ' + skipped.slice(0, 8).join(', ') + (skipped.length > 8 ? ', ...' : '') + ').';
+    showStatus(msg, false);
+  }
+
+  function csvCell(v) {
+    var s = v === null || v === undefined ? '' : String(v);
+    if (/^[=+\-@]/.test(s) && !/^-?\d/.test(s)) s = "'" + s;   // guard against spreadsheet formula injection
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function toCSV(rows) { return rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n') + '\r\n'; }
+
+  function download(filename, text) {
+    var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+
+  function exportPoints() {
+    if (!state.points.length) return showStatus('There are no demand points to export.', true);
+    var rows = [['name', 'lat', 'lon', 'demand']];
+    state.points.forEach(function (p) { rows.push([p.name, p.lat.toFixed(6), p.lon.toFixed(6), p.demand]); });
+    download('demand_points.csv', toCSV(rows));
+    showStatus('Exported ' + state.points.length + ' demand points.', false);
+  }
+
+  function exportResults() {
+    var r = state.results;
+    if (!r) return showStatus('Add demand points before exporting results.', true);
+    var cfg = state.cfg, e = r.evals[state.analyze], site = siteFor(state.analyze, r);
+    var rows = [
+      ['Atlanta DC Location Optimizer - results export'],
+      ['Generated', new Date().toISOString()],
+      ['Note', 'All data is hypothetical sample data unless imported by the user'],
+      [],
+      ['Assumptions'],
+      ['cost_per_truck_mile_usd', cfg.costPerMile],
+      ['round_trip', cfg.roundTrip ? 'yes' : 'no'],
+      ['circuity_factor', cfg.circuity],
+      [],
+      ['Site comparison'],
+      ['site', 'lat', 'lon', 'annual_cost_usd', 'extra_cost_vs_optimal_usd', 'extra_vs_optimal_pct', 'annual_truck_miles', 'avg_road_miles_per_delivery', 'pct_demand_within_25mi', 'pct_demand_within_50mi']
+    ];
+    ['optimal', 'cog', 'candidate'].forEach(function (k) {
+      var ev = r.evals[k], s = siteFor(k, r), base = r.evals.optimal.cost;
+      rows.push([SITE_META[k].label, s.lat.toFixed(6), s.lon.toFixed(6), ev.cost.toFixed(2), (ev.cost - base).toFixed(2),
+        (base > 0 ? (ev.cost - base) / base * 100 : 0).toFixed(2), ev.truckMiles.toFixed(1), ev.avgRoad.toFixed(2),
+        (ev.pct25 * 100).toFixed(1), (ev.pct50 * 100).toFixed(1)]);
+    });
+    rows.push([], ['Customer detail for analyzed site: ' + SITE_META[state.analyze].label + ' (' + coordStr(site) + ')']);
+    rows.push(['name', 'lat', 'lon', 'demand', 'straight_line_miles', 'road_miles', 'annual_truck_miles', 'annual_cost_usd']);
+    e.rows.forEach(function (row) {
+      rows.push([row.point.name, row.point.lat.toFixed(6), row.point.lon.toFixed(6), row.point.demand,
+        row.straight.toFixed(2), row.road.toFixed(2), row.truckMiles.toFixed(1), row.cost.toFixed(2)]);
+    });
+    rows.push([], ['Landmark distances from analyzed site']);
+    rows.push(['landmark', 'lat', 'lon', 'straight_line_miles', 'road_miles_est', 'location_quality']);
+    LANDMARKS.forEach(function (lm) {
+      var d = haversine(site, lm);
+      rows.push([lm.name, lm.lat, lm.lon, d.toFixed(2), (d * cfg.circuity).toFixed(2), lm.status]);
+    });
+    download('dc_optimizer_results.csv', toCSV(rows));
+    showStatus('Exported results for the ' + SITE_META[state.analyze].label.toLowerCase() + '.', false);
+  }
+
+  var statusTimer = null;
+  function showStatus(msg, isErr) {
+    var el = $('status');
+    el.textContent = msg;
+    el.className = 'status show ' + (isErr ? 'err' : 'ok');
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () { el.className = 'status'; }, 7000);
+  }
+
+  /* ------------------------------------------------------------------
+     Wiring
+     ------------------------------------------------------------------ */
+
+  $('scenario').addEventListener('change', function () { loadScenario(this.value); });
+  document.querySelectorAll('.seg button').forEach(function (b) {
+    b.addEventListener('click', function () { setAnalyze(b.dataset.site); });
+  });
+  function readCfg() {
+    var cpm = parseFloat($('costPerMile').value), circ = parseFloat($('circuity').value);
+    $('costPerMile').classList.toggle('invalid', !(cpm >= 0));
+    $('circuity').classList.toggle('invalid', !(circ >= 1));
+    if (cpm >= 0) state.cfg.costPerMile = cpm;
+    if (circ >= 1) state.cfg.circuity = circ;
+    state.cfg.roundTrip = $('roundTrip').value === 'yes';
+    recompute();
+  }
+  ['costPerMile', 'circuity'].forEach(function (id) { $(id).addEventListener('input', readCfg); });
+  $('roundTrip').addEventListener('change', readCfg);
+
+  $('toggleLandmarks').addEventListener('change', function () {
+    if (this.checked) landmarkLayer.addTo(map); else map.removeLayer(landmarkLayer);
+  });
+  $('btnResetCand').addEventListener('click', function () {
+    state.candidate = { lat: state.candidateDefault.lat, lon: state.candidateDefault.lon };
+    candMarker.setLatLng([state.candidate.lat, state.candidate.lon]);
+    recompute();
+  });
+  $('btnImport').addEventListener('click', function () { $('fileInput').click(); });
+  $('fileInput').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { importCSV(String(reader.result)); };
+    reader.onerror = function () { showStatus('Could not read the file.', true); };
+    reader.readAsText(f);
+    this.value = '';
+  });
+  $('btnExportPts').addEventListener('click', exportPoints);
+  $('btnExportRes').addEventListener('click', exportResults);
+  $('btnClear').addEventListener('click', function () {
+    if (state.points.length && !window.confirm('Remove all ' + state.points.length + ' demand points?')) return;
+    state.points = [];
+    renderTable();
+    recompute();
+  });
+
+  function openHow() { $('howModal').classList.add('open'); $('btnHowClose').focus(); }
+  function closeHow() { $('howModal').classList.remove('open'); }
+  $('btnHow').addEventListener('click', openHow);
+  $('btnHow2').addEventListener('click', openHow);
+  $('btnHowClose').addEventListener('click', closeHow);
+  $('howModal').addEventListener('click', function (e) { if (e.target === this) closeHow(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeHow(); });
+
+  window.addEventListener('resize', function () { map.invalidateSize(); });
+
+  // Expose the math for testing in the browser console.
+  window.DCOptimizer = { haversine: haversine, centerOfGravity: centerOfGravity, weiszfeld: weiszfeld, evaluate: evaluate, state: state };
+
+  loadScenario('metro');
+})();
+</script>
+</body>
+</html>
