@@ -104,4 +104,4 @@ From the optimal site, the average delivery is about 20 road miles, 71% of deman
 
 It is a single static file. Download the repository and open `index.html` in a browser (an internet connection is needed for the map tiles and the Leaflet library).
 
-Map data &copy; OpenStreetMap contributors, basemap &copy; CARTO. Mapping library: Leaflet.
+Map data and tiles &copy; OpenStreetMap contributors. Mapping library: Leaflet.
